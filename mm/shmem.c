@@ -1138,9 +1138,10 @@ static int shmem_getattr(struct mnt_idmap *idmap,
 			STATX_ATTR_NODUMP);
 	generic_fillattr(idmap, request_mask, inode, stat);
 
+#ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	if (shmem_is_huge(inode, 0, false, NULL, 0))
 		stat->blksize = HPAGE_PMD_SIZE;
-
+#endif
 	if (request_mask & STATX_BTIME) {
 		stat->result_mask |= STATX_BTIME;
 		stat->btime.tv_sec = info->i_crtime.tv_sec;
@@ -2007,7 +2008,7 @@ repeat:
 		*fault_type = handle_userfault(vmf, VM_UFFD_MISSING);
 		return 0;
 	}
-
+#ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	if (!shmem_is_huge(inode, index, false,
 			   vma ? vma->vm_mm : NULL, vma ? vma->vm_flags : 0))
 		goto alloc_nohuge;
@@ -2016,9 +2017,12 @@ repeat:
 	huge_gfp = limit_gfp_mask(huge_gfp, gfp);
 	folio = shmem_alloc_and_acct_folio(huge_gfp, inode, index, true);
 	if (IS_ERR(folio)) {
+#endif
 alloc_nohuge:
 		folio = shmem_alloc_and_acct_folio(gfp, inode, index, false);
+#ifdef CONFIG_TRANSPARENT_HUGEPAGE
 	}
+#endif
 	if (IS_ERR(folio)) {
 		int retry = 5;
 
