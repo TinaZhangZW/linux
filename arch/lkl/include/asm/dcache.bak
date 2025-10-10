@@ -1,0 +1,15 @@
+#ifndef __LKL_ASM_DCACHE_H
+#define __LKL_ASM_DCACHE_H
+
+#include <linux/dcache.h>
+#include <linux/align.h>
+
+/*
+ * The core kernel's d_move() implementation requires DNAME_INLINE_LEN
+ * to be aligned to sizeof(long). The default value may not be, so we
+ * align it up to the next multiple of sizeof(long) for the LKL architecture.
+ */
+#undef DNAME_INLINE_LEN
+#define DNAME_INLINE_LEN ALIGN(36, sizeof(long))
+
+#endif /* __LKL_ASM_DCACHE_H */
