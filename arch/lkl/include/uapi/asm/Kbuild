@@ -1,9 +1,10 @@
 # UAPI Header export list
 
-generic-y += elf.h
+header-y += elf.h
+header-y += shmparam.h
+header-y += timex.h
+header-y += ptrace.h
 generic-y += kvm_para.h
-generic-y += shmparam.h
-generic-y += timex.h
 
 generated-y += config.h
 
