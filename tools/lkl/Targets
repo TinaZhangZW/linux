@@ -33,6 +33,7 @@ tests-priv-y := tests/tests-common
 tests-y := tests/disk
 tests-y += tests/boot
 tests-y += tests/disk-vfio-pci
+tests-y += tests/gpu-vfio-pci
 tests-y += tests/net-test
 tests-y += tests/config
 ifneq ($(LKL_HOST_CONFIG_BSD),y)
