@@ -243,4 +243,10 @@ source "drivers/hte/Kconfig"
 
 source "drivers/cdx/Kconfig"
 
+config NVIDIA
+	bool "Drivers for NVIDIA GPUs"
+	default n
+	help
+	  Drivers for NVIDIA GPUs. If unsure, say N.
+
 endmenu

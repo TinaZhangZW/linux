@@ -46,15 +46,26 @@ $(OUTPUT)Makefile.conf $(OUTPUT)/kernel.config: Makefile.autoconf
 
 include $(OUTPUT)Makefile.conf
 
+NO_PIE_LDFLAGS := $(shell printf 'int main(void){return 0;}\n' | \
+    $(CC) -x c -no-pie -o /dev/null - 2>/dev/null && echo -no-pie)
+
 export CFLAGS += -I$(OUTPUT)/include -Iinclude -Wall -g -O2 -Wextra \
-	 -Wno-unused-parameter \
-	 -Wno-missing-field-initializers -fno-strict-aliasing
+	-Wno-unused-parameter \
+	-Wno-missing-field-initializers -fno-strict-aliasing \
+	-fno-pic -no-pie -mcmodel=large
 
 include Targets
 
+# The NVIDIA kernel driver does not support Position Independent Code (PIC),
+# which blocks building shared LKL libraries. As shared objects are unnecessary
+# for kernel-driver reuse cases, limit builds to static artifacts by default.
+BUILD_SHARED ?= 0
+
 TARGETS := $(progs-y:%=$(OUTPUT)%$(EXESUF))
 TARGETS += $(tests-y:%=$(OUTPUT)%$(EXESUF))
+ifneq ($(BUILD_SHARED),0)
 TARGETS += $(libs-y:%=$(OUTPUT)%$(SOSUF))
+endif
 all: $(TARGETS)
 
 # this workaround is for FreeBSD
@@ -71,6 +82,7 @@ DOT_CONFIG:=$(OUTPUT)../../.config
 $(DOT_CONFIG): $(OUTPUT)/kernel.config
 	$(Q)$(MAKE) -C ../.. ARCH=lkl $(KOPT) $(KCONFIG)
 	$(call QUIET_INSTALL, kernel.config)cat $(OUTPUT)/kernel.config >> $(DOT_CONFIG)
+	$(Q)printf '\nCONFIG_NVIDIA=y\n' >> $(DOT_CONFIG)
 	$(Q)$(MAKE) -C ../.. ARCH=lkl $(KOPT) olddefconfig
 	$(Q)$(MAKE) -C ../.. ARCH=lkl $(KOPT) syncconfig
 
@@ -78,6 +90,7 @@ $(DOT_CONFIG): $(OUTPUT)/kernel.config
 $(OUTPUT)lib/lkl.o: bin/stat $(DOT_CONFIG)
 # this workaround is for arm32 linker (ld.gold)
 	$(Q)export PATH="$(srctree)/tools/lkl/bin/:${PATH}" ;\
+	export IGNORE_MISSING_MODULE_SYMVERS=1 ;\
 	$(MAKE) -C ../.. ARCH=lkl $(KOPT)
 	$(MAKE) -C ../.. ARCH=lkl $(KOPT) install INSTALL_PATH=$(OUTPUT)
 
@@ -95,7 +108,8 @@ $(OUTPUT)liblkl.a: $(OUTPUT)lib/liblkl-in.o $(OUTPUT)lib/lkl.o
 
 # rule to link programs
 $(OUTPUT)%$(EXESUF): $(OUTPUT)%-in.o $(OUTPUT)liblkl.a
-	$(QUIET_LINK)$(CC) $(LDFLAGS) $(LDFLAGS_$*-y) -o $@ $^ $(LDLIBS) $(LDLIBS_$*-y)
+	$(QUIET_LINK)$(CC) $(LDFLAGS) $(NO_PIE_LDFLAGS) $(LDFLAGS_$*-y) -o $@ $^ \
+	$(LDLIBS) $(LDLIBS_$*-y)
 
 # tests use a common private lib
 $(tests-y:%=$(OUTPUT)%$(EXESUF)): $(tests-priv-y:%=$(OUTPUT)%-in.o)
