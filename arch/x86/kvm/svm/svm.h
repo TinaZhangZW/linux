@@ -238,6 +238,12 @@ struct svm_nested_state {
 	 * on its side.
 	 */
 	bool force_msr_bitmap_recalc;
+
+	/*
+	 * True only while reflecting a real VMCB02 exit whose DecodeAssist
+	 * fields may be copied to VMCB12.  KVM-synthesized exits leave it clear.
+	 */
+	bool decode_assists_valid;
 };
 
 struct vcpu_sev_es_state {

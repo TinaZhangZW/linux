@@ -33,13 +33,41 @@
 
 #define CC KVM_NESTED_VMENTER_CONSISTENCY_CHECK
 
+static void nested_svm_clear_decode_assists(struct vmcb *vmcb)
+{
+	vmcb->control.insn_len = 0;
+	memset(vmcb->control.insn_bytes, 0,
+	       sizeof(vmcb->control.insn_bytes));
+}
+
+static void nested_svm_copy_decode_assists(struct vmcb *to, struct vmcb *from)
+{
+	u8 insn_len = from->control.insn_len;
+
+	nested_svm_clear_decode_assists(to);
+
+	/*
+	 * Hardware leaves insn_len zero when no DecodeAssist data is available.
+	 * Keep that as the nested-visible "no decode info" marker.
+	 */
+	if (!insn_len)
+		return;
+
+	if (WARN_ON_ONCE(insn_len > sizeof(from->control.insn_bytes)))
+		return;
+
+	to->control.insn_len = insn_len;
+	memcpy(to->control.insn_bytes, from->control.insn_bytes, insn_len);
+}
+
 static void nested_svm_inject_npf_exit(struct kvm_vcpu *vcpu,
 				       struct x86_exception *fault)
 {
 	struct vcpu_svm *svm = to_svm(vcpu);
 	struct vmcb *vmcb = svm->vmcb;
+	bool real_npf = vmcb->control.exit_code == SVM_EXIT_NPF;
 
-	if (vmcb->control.exit_code != SVM_EXIT_NPF) {
+	if (!real_npf) {
 		/*
 		 * TODO: track the cause of the nested page fault, and
 		 * correctly fill in the high bits of exit_info_1.
@@ -52,6 +80,7 @@ static void nested_svm_inject_npf_exit(struct kvm_vcpu *vcpu,
 	vmcb->control.exit_info_1 &= ~0xffffffffULL;
 	vmcb->control.exit_info_1 |= fault->error_code;
 
+	svm->nested.decode_assists_valid = real_npf;
 	nested_svm_vmexit(svm);
 }
 
@@ -838,7 +867,10 @@ static void nested_vmcb02_prepare_control(struct vcpu_svm *svm)
 	/*
 	 * Filled at exit: exit_code, exit_info_1, exit_info_2, exit_int_info,
 	 * exit_int_info_err, next_rip, insn_len, insn_bytes.
+	 * Clear stale DecodeAssist data before L2 runs.
 	 */
+	nested_svm_clear_decode_assists(vmcb02);
+	svm->nested.decode_assists_valid = false;
 
 	if (guest_cpu_cap_has(vcpu, X86_FEATURE_VGIF) &&
 	    (vmcb12_ctrl->int_ctl & V_GIF_ENABLE_MASK))
@@ -1251,6 +1283,18 @@ static int nested_svm_vmexit_update_vmcb12(struct kvm_vcpu *vcpu)
 	if (guest_cpu_cap_has(vcpu, X86_FEATURE_NRIPS))
 		vmcb12->control.next_rip  = vmcb02->control.next_rip;
 
+	/*
+	 * Copy DecodeAssist data only for real VMCB02 exits.  KVM-synthesized
+	 * exits report no decode info to L1.
+	 */
+	if (svm->nested.decode_assists_valid &&
+	    guest_cpu_cap_has(vcpu, X86_FEATURE_DECODEASSISTS))
+		nested_svm_copy_decode_assists(vmcb12, vmcb02);
+	else
+		nested_svm_clear_decode_assists(vmcb12);
+
+	svm->nested.decode_assists_valid = false;
+
 	if (nested_vmcb12_has_lbrv(vcpu))
 		svm_copy_lbrs(&vmcb12->save, &vmcb02->save);
 
@@ -1593,8 +1637,11 @@ int nested_svm_exit_handled(struct vcpu_svm *svm)
 
 	vmexit = nested_svm_intercept(svm);
 
-	if (vmexit == NESTED_EXIT_DONE)
+	if (vmexit == NESTED_EXIT_DONE) {
+		/* This path reflects a real VMCB02 exit directly to L1. */
+		svm->nested.decode_assists_valid = true;
 		nested_svm_vmexit(svm);
+	}
 
 	return vmexit;
 }
