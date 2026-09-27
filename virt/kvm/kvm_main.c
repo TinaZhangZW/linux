@@ -75,6 +75,12 @@ MODULE_AUTHOR("Qumranet");
 MODULE_DESCRIPTION("Kernel-based Virtual Machine (KVM) Hypervisor");
 MODULE_LICENSE("GPL");
 
+/* POC: trade aging overhead for repeatable short-window idle-page samples. */
+static bool force_age_flush;
+module_param(force_age_flush, bool, 0644);
+MODULE_PARM_DESC(force_age_flush,
+		"Flush remote TLBs after clearing secondary accessed bits");
+
 /* Architectures should define their poll value according to the halt latency */
 unsigned int __read_mostly halt_poll_ns = KVM_HALT_POLL_NS_DEFAULT;
 module_param(halt_poll_ns, uint, 0644);
@@ -859,19 +865,20 @@ static bool kvm_mmu_notifier_clear_young(struct mmu_notifier *mn,
 	trace_kvm_age_hva(start, end);
 
 	/*
-	 * Even though we do not flush TLB, this will still adversely
+	 * Even when TLB flushes are disabled, this will still adversely
 	 * affect performance on pre-Haswell Intel EPT, where there is
 	 * no EPT Access Bit to clear so that we have to tear down EPT
 	 * tables instead. If we find this unacceptable, we can always
 	 * add a parameter to kvm_age_hva so that it effectively doesn't
 	 * do anything on clear_young.
 	 *
-	 * Also note that currently we never issue secondary TLB flushes
-	 * from clear_young, leaving this job up to the regular system
-	 * cadence. If we find this inaccurate, we might come up with a
-	 * more sophisticated heuristic later.
+	 * By default, leave secondary TLB flushes to the regular system
+	 * cadence.  force_age_flush requests a flush when aging reports a
+	 * young mapping, so cached translations do not hide later accesses
+	 * from short-window idle-page samples.
 	 */
-	return kvm_age_hva_range_no_flush(mn, start, end, kvm_age_gfn);
+	return kvm_age_hva_range(mn, start, end, kvm_age_gfn,
+				 READ_ONCE(force_age_flush));
 }
 
 static bool kvm_mmu_notifier_test_young(struct mmu_notifier *mn,
