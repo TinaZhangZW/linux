@@ -55,6 +55,8 @@ int cpd_register_device(struct cpd_device *device)
 	mutex_init(&device->lock);
 	init_completion(&device->released);
 	kobject_init(&device->kobj, &cpd_device_type);
+	mutex_init(&device->targets.lock);
+	INIT_LIST_HEAD(&device->targets.list);
 
 	ret = kobject_add(&device->kobj, root, "cpd%d", id);
 	if (ret)
@@ -79,6 +81,8 @@ void cpd_unregister_device(struct cpd_device *device)
 
 	/* Drain control writes before dismantling the device. */
 	sysfs_remove_group(&device->kobj, &cpd_admin_group);
+	if (device->enabled)
+		cpd_targets_remove(&device->targets);
 	kobject_del(&device->kobj);
 	cpd_put_device(device);
 }

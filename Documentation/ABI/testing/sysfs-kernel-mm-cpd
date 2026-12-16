@@ -15,5 +15,34 @@ Description:
 What:		/sys/kernel/mm/cpd/cpd<N>/state
 Date:		December 2026
 Description:
-		Write on or off to enable or disable this device. Reading
-		returns on or off. Each device starts off.
+		Initially off. Writing on enables this device
+		and creates an empty targets directory. Writing on while
+		already on has no effect.
+
+		Writing off removes this device's targets directory and list.
+		The next on starts with an empty target list.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/targets/add_pid
+What:		/sys/kernel/mm/cpd/cpd<N>/targets/remove_pid
+Date:		December 2026
+Description:
+		Both attributes use host PIDs. Writes from outside the initial
+		PID namespace return EPERM. Concurrent updates or target removal
+		can return EBUSY. Retry once the update has completed.
+
+		While state is on, write the decimal process ID of a virtual
+		machine monitor to add_pid. A successful write registers its
+		current address space and creates targets/<PID> immediately.
+		Registration does not check for a KVM instance or select any
+		guest memory. No virtual address bounds are required.
+
+		A missing process or a process without a userspace address
+		space returns ESRCH. A duplicate PID or address space returns
+		EEXIST. The limit of 2000 targets applies per device.
+		Exceeding it returns ENOSPC. The same PID may be registered
+		on several devices.
+
+		Write the registered number to remove_pid to remove the target.
+		An unknown number returns ENOENT. A target remains registered
+		until removal or state off. Neither exec nor PID reuse redirects
+		an existing registration to a new address space.

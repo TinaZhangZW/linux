@@ -4,8 +4,17 @@
 
 #include <linux/completion.h>
 #include <linux/kobject.h>
+#include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/types.h>
+
+/* Core-managed state embedded in each provider-owned device. */
+struct cpd_targets {
+	struct mutex lock;	/* Protect the target list and its count. */
+	struct kobject *dir;
+	struct list_head list;
+	unsigned int count;
+};
 
 /**
  * struct cpd_device - physical memory range monitored by a CPD provider
@@ -31,6 +40,7 @@ struct cpd_device {
 	struct mutex lock;	/* Serialize configuration and run transitions. */
 	bool registered;
 	bool enabled;
+	struct cpd_targets targets;
 };
 
 /*

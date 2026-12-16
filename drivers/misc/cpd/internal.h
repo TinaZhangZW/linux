@@ -12,4 +12,7 @@ static inline struct cpd_device *cpd_from_kobj(struct kobject *kobj)
 	return container_of(kobj, struct cpd_device, kobj);
 }
 
+int cpd_targets_create(struct cpd_device *device);
+void cpd_targets_remove(struct cpd_targets *targets);
+
 #endif

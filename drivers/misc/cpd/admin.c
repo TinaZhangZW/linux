@@ -40,6 +40,16 @@ static ssize_t state_store(struct kobject *kobj, struct kobj_attribute *attr,
 		return -EINVAL;
 
 	guard(mutex)(&device->lock);
+	if (device->enabled == enable)
+		return len;
+	if (enable) {
+		int ret = cpd_targets_create(device);
+
+		if (ret)
+			return ret;
+	} else {
+		cpd_targets_remove(&device->targets);
+	}
 	device->enabled = enable;
 	return len;
 }
