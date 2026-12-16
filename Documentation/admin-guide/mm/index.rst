@@ -26,6 +26,7 @@ the Linux memory management.
 
    concepts
    cma_debugfs
+   cpd
    damon/index
    hugetlbpage
    idle_page_tracking
