@@ -14,10 +14,18 @@
 
 struct cpd_device;
 
+enum cpd_mode {
+	CPD_MODE_ONESHOT,
+	CPD_MODE_LOOP,
+};
+
 /**
  * struct cpd_device_ops - access logging provider
- * @start: Arm slot zero at the supplied PFN. A bitmap may be published
- *         before returning. Leave the device stopped on failure.
+ * @start: In oneshot mode, fill slot zero at the supplied PFN (loop_num
+ *         is zero). In loop mode, fill all slots in order for loop_num
+ *         cycles, restarting at the initial PFN after each cycle.
+ *         Publication may precede return. Leave production stopped on
+ *         failure.
  * @stop: Stop production and join all writers, including callbacks.
  *
  * Calls may sleep and are serialized per device. Neither callback may
@@ -25,7 +33,8 @@ struct cpd_device;
  * to recover the provider's enclosing object from the device pointer.
  */
 struct cpd_device_ops {
-	int (*start)(struct cpd_device *device, unsigned long start_pfn);
+	int (*start)(struct cpd_device *device, enum cpd_mode mode,
+		     unsigned long start_pfn, u32 loop_num);
 	void (*stop)(struct cpd_device *device);
 };
 
@@ -43,8 +52,14 @@ enum cpd_run_state {
 	CPD_RUN_OVERFLOW,
 };
 
+struct cpd_run_config {
+	enum cpd_mode mode;
+	u32 loop_num;
+};
+
 struct cpd_monitor {
 	struct task_struct *task;
+	struct cpd_run_config config;
 	wait_queue_head_t ready;
 	enum cpd_run_state state;
 	bool overflow;
@@ -80,7 +95,8 @@ struct cpd_targets {
  * @period_ms: Observation time per window in milliseconds.
  * @nr_windows: Number of observation windows in the configured range.
  * @log_buf_size: Size of a full window's bitmap in bytes, including padding.
- * @nr_slots: Number of allocated bitmap slots.
+ * @nr_slots: Number of allocated slots, one per window in loop mode or
+ *	one shared slot in one-shot mode.
  * @log_buffer_array: Physically contiguous array of access bitmaps. The
  *	least significant bit of byte zero maps to the first granule in
  *	each window.
@@ -128,6 +144,7 @@ struct cpd_device {
 	bool enabled;
 	struct cpd_targets targets;
 	unsigned long requested_start_pfn;
+	struct cpd_run_config config;
 	struct cpd_monitor monitor;
 };
 

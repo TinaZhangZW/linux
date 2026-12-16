@@ -128,6 +128,63 @@ static ssize_t period_ms_store(struct kobject *kobj, struct kobj_attribute *attr
 	return len;
 }
 
+static ssize_t mode_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+{
+	struct cpd_device *device = cpd_from_kobj(kobj);
+
+	guard(mutex)(&device->lock);
+	return sysfs_emit(buf, "%s\n", device->config.mode == CPD_MODE_LOOP ? "loop" : "oneshot");
+}
+
+static ssize_t mode_store(struct kobject *kobj, struct kobj_attribute *attr,
+			  const char *buf, size_t len)
+{
+	struct cpd_device *device = cpd_from_kobj(kobj);
+	enum cpd_mode mode;
+
+	if (sysfs_streq(buf, "oneshot"))
+		mode = CPD_MODE_ONESHOT;
+	else if (sysfs_streq(buf, "loop"))
+		mode = CPD_MODE_LOOP;
+	else
+		return -EINVAL;
+
+	guard(mutex)(&device->lock);
+	if (device->enabled)
+		return -EBUSY;
+	device->config.mode = mode;
+	return len;
+}
+
+static ssize_t loop_num_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+{
+	struct cpd_device *device = cpd_from_kobj(kobj);
+
+	guard(mutex)(&device->lock);
+	if (device->config.mode != CPD_MODE_LOOP)
+		return -EOPNOTSUPP;
+	return sysfs_emit(buf, "%u\n", device->config.loop_num);
+}
+
+static ssize_t loop_num_store(struct kobject *kobj, struct kobj_attribute *attr,
+			      const char *buf, size_t len)
+{
+	struct cpd_device *device = cpd_from_kobj(kobj);
+	u32 cycles;
+	int ret;
+
+	guard(mutex)(&device->lock);
+	if (device->config.mode != CPD_MODE_LOOP)
+		return -EOPNOTSUPP;
+	ret = kstrtou32(buf, 0, &cycles);
+	if (ret)
+		return ret;
+	if (!cycles)
+		return -EINVAL;
+	device->config.loop_num = cycles;
+	return len;
+}
+
 static ssize_t run_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
 	struct cpd_device *device = cpd_from_kobj(kobj);
@@ -169,6 +226,8 @@ static struct kobj_attribute log_entries_attr =
 	__ATTR(log_entries, 0600, log_entries_show, log_entries_store);
 static struct kobj_attribute period_ms_attr =
 	__ATTR(period_ms, 0600, period_ms_show, period_ms_store);
+static struct kobj_attribute mode_attr = __ATTR(mode, 0600, mode_show, mode_store);
+static struct kobj_attribute loop_num_attr = __ATTR(loop_num, 0600, loop_num_show, loop_num_store);
 static struct kobj_attribute run_attr = __ATTR(run, 0600, run_show, run_store);
 
 /* Publish the enable switch last so a partial group cannot start work. */
@@ -179,6 +238,8 @@ static struct attribute *cpd_admin_attrs[] = {
 	&page_mask_attr.attr,
 	&log_entries_attr.attr,
 	&period_ms_attr.attr,
+	&mode_attr.attr,
+	&loop_num_attr.attr,
 	&run_attr.attr,
 	&state_attr.attr,
 	NULL

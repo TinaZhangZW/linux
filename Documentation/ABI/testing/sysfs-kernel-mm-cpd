@@ -89,3 +89,19 @@ Description:
 		overflow or error. Write stop to return to idle without
 		dropping targets. Writing off to state also stops this device
 		and removes its targets. Other devices continue independently.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/mode
+Date:		December 2026
+Description:
+		Select oneshot (default) or loop with state off. In oneshot
+		mode the monitor reuses slot zero for successive windows.
+		In loop mode the provider advances through one slot per
+		window. Starting a loop returns E2BIG if a device needs
+		more than 65535 slots or 16 MiB of access bitmaps.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/loop_num
+Date:		December 2026
+Description:
+		Read or write the number of cycles in loop mode. A nonzero
+		unsigned 32-bit count applies at the next start. The default
+		is 1. Reading or writing in oneshot mode returns EOPNOTSUPP.

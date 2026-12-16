@@ -36,11 +36,12 @@ void cpd_report_error(struct cpd_device *device)
 }
 EXPORT_SYMBOL_GPL(cpd_report_error);
 
-static int cpd_start_provider(struct cpd_device *device, unsigned long pfn)
+static int cpd_start_provider(struct cpd_device *device, unsigned long pfn, u32 cycles)
 {
+	const struct cpd_run_config *config = &device->monitor.config;
 	int ret;
 
-	ret = device->ops->start(device, pfn);
+	ret = device->ops->start(device, config->mode, pfn, cycles);
 	if (!ret)
 		device->monitor.provider_started = true;
 	return ret;
@@ -55,33 +56,55 @@ static void cpd_stop_provider(struct cpd_device *device)
 	}
 }
 
+static int cpd_monitor_cycle(struct cpd_device *device)
+{
+	struct cpd_monitor *monitor = &device->monitor;
+	bool loop = monitor->config.mode == CPD_MODE_LOOP;
+	unsigned long pfn = device->window_start_pfn;
+	unsigned int window;
+
+	for (window = 0; window < device->nr_windows; window++) {
+		unsigned int slot = loop ? window : 0;
+		int ret;
+
+		if (kthread_should_stop())
+			return -EINTR;
+		if (!loop && window) {
+			ret = cpd_start_provider(device, pfn, 0);
+			if (ret)
+				return ret;
+		}
+
+		wait_event_idle(monitor->ready, kthread_should_stop() ||
+				READ_ONCE(monitor->overflow) || READ_ONCE(monitor->error) ||
+				cpd_slot_ready(device, slot));
+		if (!loop)
+			cpd_stop_provider(device);
+		if (kthread_should_stop() || READ_ONCE(monitor->overflow) ||
+		    READ_ONCE(monitor->error))
+			return -EINTR;
+
+		/* Pair with cpd_slot_ready() before the producer reuses this slot. */
+		smp_store_release(&device->status_table[slot].ready, 0);
+		pfn += device->window_pfns;
+	}
+	return 0;
+}
+
 static int cpd_monitor_thread(void *data)
 {
 	struct cpd_device *device = data;
 	struct cpd_monitor *monitor = &device->monitor;
 	enum cpd_run_state state = CPD_RUN_COMPLETE;
-	unsigned long pfn = device->window_start_pfn;
-	unsigned int window;
+	u32 cycles = monitor->config.loop_num ?: 1;
+	u32 cycle;
 
-	for (window = 0; window < device->nr_windows; window++) {
-		if (kthread_should_stop())
-			break;
-		if (window && cpd_start_provider(device, pfn)) {
+	for (cycle = 0; cycle < cycles; cycle++) {
+		if (cpd_monitor_cycle(device)) {
 			state = CPD_RUN_ERROR;
 			break;
 		}
-		wait_event_idle(monitor->ready, kthread_should_stop() ||
-				READ_ONCE(monitor->overflow) || READ_ONCE(monitor->error) ||
-				cpd_slot_ready(device, 0));
-		cpd_stop_provider(device);
-		if (kthread_should_stop() || monitor->overflow || monitor->error)
-			break;
-
-		/* Return the window before allowing the next producer write. */
-		smp_store_release(&device->status_table[0].ready, 0);
-		pfn += device->window_pfns;
 	}
-
 	cpd_stop_provider(device);
 	if (monitor->overflow)
 		state = CPD_RUN_OVERFLOW;
@@ -125,6 +148,12 @@ int cpd_monitor_start(struct cpd_device *device)
 		return -EBUSY;
 	cpd_monitor_stop(device);
 
+	monitor->config = device->config;
+	if (monitor->config.mode == CPD_MODE_LOOP)
+		slots = device->nr_windows;
+	else
+		monitor->config.loop_num = 0;
+
 	ret = cpd_alloc_buffers(device, slots);
 	if (ret)
 		return ret;
@@ -139,7 +168,7 @@ int cpd_monitor_start(struct cpd_device *device)
 	monitor->error = false;
 	monitor->state = CPD_RUN_RUNNING;
 
-	ret = cpd_start_provider(device, device->window_start_pfn);
+	ret = cpd_start_provider(device, device->window_start_pfn, monitor->config.loop_num);
 	if (ret) {
 		cpd_monitor_stop(device);
 		return ret;

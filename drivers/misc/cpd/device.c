@@ -61,6 +61,7 @@ int cpd_register_device(struct cpd_device *device)
 	mutex_init(&device->targets.lock);
 	INIT_LIST_HEAD(&device->targets.list);
 	device->requested_start_pfn = device->window_start_pfn;
+	device->config.loop_num = 1;
 
 	device->period_ms = 1000;
 	ret = cpd_init_windows(device);
