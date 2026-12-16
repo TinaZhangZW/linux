@@ -5,6 +5,8 @@
 #include <linux/completion.h>
 #include <linux/kobject.h>
 #include <linux/list.h>
+#include <linux/log2.h>
+#include <linux/minmax.h>
 #include <linux/mutex.h>
 #include <linux/types.h>
 #include <linux/workqueue.h>
@@ -23,17 +25,47 @@ struct cpd_targets {
  * @name: Device name supplied by the provider.
  * @start_pfn: First PFN supported by the device.
  * @end_pfn: First PFN past the supported range.
+ * @window_start_pfn: Requested start of the first window. Set to %ULONG_MAX
+ *	to let the core select the first usable aligned window.
  * @numa_node: Online NUMA node associated with the device.
+ * @allow_edge_windows: The provider can log full, aligned windows extending
+ *	beyond the device range. Only entries wholly inside it are usable.
+ * @page_mask: Physical address mask selecting the observation granule
+ *	covered by one bitmap bit (4 KiB or 2 MiB).
+ * @log_entries: Number of bitmap bits in a full window.
+ * @window_pfns: Physical span of a full window in base pages.
+ * @valid_start_pfn: First PFN covered by a usable log entry.
+ * @valid_end_pfn: First PFN past the last usable log entry.
+ * @period_ms: Observation time per window in milliseconds.
+ * @nr_windows: Number of observation windows in the configured range.
+ * @log_buf_size: Size of a full window's bitmap in bytes, including padding.
  *
  * Embed this object in the provider's allocation. Zero it before first
- * use and initialize @name through @numa_node. Keep the device and
- * name alive until cpd_unregister_device() returns.
+ * use and initialize @name through @allow_edge_windows. Keep the
+ * device and name alive until cpd_unregister_device() returns.
+ * Userspace may change the layout and period while the device is
+ * disabled.
+ *
+ * R_BASE must be aligned to Log_Size, the physical span of a full window.
+ * For example, 2^22 entries at 4 KiB require 16 GiB alignment. Unless
+ * @allow_edge_windows is set, every window must fit in the device range.
  */
 struct cpd_device {
 	const char *name;
 	unsigned long start_pfn;
 	unsigned long end_pfn;
+	unsigned long window_start_pfn;
 	int numa_node;
+	bool allow_edge_windows;
+
+	u64 page_mask;
+	unsigned int log_entries;
+	unsigned long window_pfns;
+	unsigned long valid_start_pfn;
+	unsigned long valid_end_pfn;
+	u32 period_ms;
+	unsigned int nr_windows;
+	size_t log_buf_size;
 
 	/* private: managed by the CPD core */
 	struct kobject kobj;
@@ -43,7 +75,36 @@ struct cpd_device {
 	bool registered;
 	bool enabled;
 	struct cpd_targets targets;
+	unsigned long requested_start_pfn;
 };
+
+struct cpd_window {
+	unsigned long base_pfn;
+	unsigned long valid_start_pfn;
+	unsigned long valid_end_pfn;
+	unsigned int order;
+};
+
+/*
+ * Clip the usable range while preserving the bitmap offsets. Bit zero
+ * always refers to the aligned base, even if the first entries fall
+ * outside the device. Both ends can fall in the same window.
+ */
+static inline struct cpd_window cpd_window_range(const struct cpd_device *device,
+						 unsigned long base_pfn)
+{
+	return (struct cpd_window) {
+		.base_pfn = base_pfn,
+		.valid_start_pfn = max(base_pfn, device->valid_start_pfn),
+		.valid_end_pfn = min(base_pfn + device->window_pfns, device->valid_end_pfn),
+		.order = ilog2(device->window_pfns / device->log_entries),
+	};
+}
+
+static inline unsigned long cpd_window_bit(const struct cpd_window *window, unsigned long pfn)
+{
+	return (pfn - window->base_pfn) >> window->order;
+}
 
 /*
  * Registration and unregistration can sleep. Registration returns -ENODEV

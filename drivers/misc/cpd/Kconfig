@@ -9,3 +9,13 @@ config CPD
 	  is under /sys/kernel/mm/cpd/.
 
 	  To build this as a module, choose M here. The module is called cpd.
+
+config CPD_KUNIT_TEST
+	bool "KUnit tests for CPD observation windows" if !KUNIT_ALL_TESTS
+	depends on CPD && KUNIT=y && PAGE_SIZE_4KB
+	default KUNIT_ALL_TESTS
+	help
+	  Test alignment, valid PFN ranges and bitmap offsets without
+	  a hardware CPD device or a running virtual machine.
+	  Exercise devices with and without support for edge windows,
+	  explicit start PFNs and partially covered logging granules.

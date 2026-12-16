@@ -10,7 +10,8 @@ What:		/sys/kernel/mm/cpd/cpd<N>/end_pfn
 Date:		December 2026
 Description:
 		Read the first PFN and the exclusive end PFN of the device
-		in decimal. The first aligned window may start later.
+		in decimal. These bounds describe the device, independent
+		of the configured observation windows.
 
 What:		/sys/kernel/mm/cpd/cpd<N>/state
 Date:		December 2026
@@ -50,3 +51,32 @@ Description:
 		torn down, for example on exit or exec of its last user. The
 		directory may remain visible briefly while removal is pending.
 		A new process reusing the PID must be registered separately.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/page_mask
+Date:		December 2026
+Description:
+		Read or write the observation mask, 0xfffffffffffff000
+		(4 KiB, default) or 0xffffffffffe00000 (2 MiB). The mask
+		and log_entries must form a usable window on this device.
+		Change these settings with state off. Otherwise writes return
+		EBUSY. A rejected layout leaves the current settings intact.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/log_entries
+Date:		December 2026
+Description:
+		Read or write the number of bits in one full window with
+		state off. Use a positive power of two, up to 134217728.
+		Registration starts with 8388608 entries and halves this
+		value until the device can use at least one window.
+
+		Each window starts at a multiple of its size. By default
+		only full windows inside the device range are used. A
+		provider may also log full windows that extend beyond
+		either boundary. Only entries that fall entirely within
+		the device range are usable.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/period_ms
+Date:		December 2026
+Description:
+		Read or write a positive 32-bit observation period in
+		milliseconds. The default is 1000. Set it with state off.

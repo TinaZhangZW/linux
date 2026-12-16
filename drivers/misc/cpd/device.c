@@ -24,6 +24,7 @@ static void cpd_put_device(struct cpd_device *device)
 	kobject_put(&device->kobj);
 	wait_for_completion(&device->released);
 	ida_free(&cpd_ids, device->id);
+	device->window_start_pfn = device->requested_start_pfn;
 
 	/* Reset the released kobject and private fields for re-registration. */
 	memset_startat(device, 0, kobj);
@@ -57,7 +58,12 @@ int cpd_register_device(struct cpd_device *device)
 	kobject_init(&device->kobj, &cpd_device_type);
 	mutex_init(&device->targets.lock);
 	INIT_LIST_HEAD(&device->targets.list);
+	device->requested_start_pfn = device->window_start_pfn;
 
+	device->period_ms = 1000;
+	ret = cpd_init_windows(device);
+	if (ret)
+		goto put;
 	ret = kobject_add(&device->kobj, root, "cpd%d", id);
 	if (ret)
 		goto put;

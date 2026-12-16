@@ -15,4 +15,7 @@ static inline struct cpd_device *cpd_from_kobj(struct kobject *kobj)
 int cpd_targets_create(struct cpd_device *device);
 void cpd_targets_remove(struct cpd_targets *targets);
 
+int cpd_init_windows(struct cpd_device *device);
+int cpd_update_windows(struct cpd_device *device, u64 mask, unsigned int entries);
+
 #endif
