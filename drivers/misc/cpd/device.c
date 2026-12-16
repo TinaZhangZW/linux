@@ -40,6 +40,8 @@ int cpd_register_device(struct cpd_device *device)
 		return -ENODEV;
 	if (!device || !device->name || !device->name[0])
 		return -EINVAL;
+	if (!device->ops || !device->ops->start || !device->ops->stop)
+		return -EINVAL;
 	if (device->start_pfn >= device->end_pfn)
 		return -EINVAL;
 	if (device->numa_node < 0 || device->numa_node >= MAX_NUMNODES ||
@@ -87,6 +89,7 @@ void cpd_unregister_device(struct cpd_device *device)
 
 	/* Drain control writes before dismantling the device. */
 	sysfs_remove_group(&device->kobj, &cpd_admin_group);
+	cpd_monitor_stop(device);
 	if (device->enabled)
 		cpd_targets_remove(&device->targets);
 	cpd_free_buffers(device);

@@ -9,7 +9,25 @@
 #include <linux/minmax.h>
 #include <linux/mutex.h>
 #include <linux/types.h>
+#include <linux/wait.h>
 #include <linux/workqueue.h>
+
+struct cpd_device;
+
+/**
+ * struct cpd_device_ops - access logging provider
+ * @start: Arm slot zero at the supplied PFN. A bitmap may be published
+ *         before returning. Leave the device stopped on failure.
+ * @stop: Stop production and join all writers, including callbacks.
+ *
+ * Calls may sleep and are serialized per device. Neither callback may
+ * enter the registration or administration paths. Use container_of()
+ * to recover the provider's enclosing object from the device pointer.
+ */
+struct cpd_device_ops {
+	int (*start)(struct cpd_device *device, unsigned long start_pfn);
+	void (*stop)(struct cpd_device *device);
+};
 
 struct cpd_slot_status {
 	u8 ready;
@@ -17,6 +35,23 @@ struct cpd_slot_status {
 };
 
 /* Core-managed state embedded in each provider-owned device. */
+enum cpd_run_state {
+	CPD_RUN_IDLE,
+	CPD_RUN_COMPLETE,
+	CPD_RUN_RUNNING,
+	CPD_RUN_ERROR,
+	CPD_RUN_OVERFLOW,
+};
+
+struct cpd_monitor {
+	struct task_struct *task;
+	wait_queue_head_t ready;
+	enum cpd_run_state state;
+	bool overflow;
+	bool error;
+	bool provider_started;
+};
+
 struct cpd_targets {
 	struct mutex lock;	/* Protect the target list and its count. */
 	struct kobject *dir;
@@ -27,7 +62,7 @@ struct cpd_targets {
 
 /**
  * struct cpd_device - physical memory range monitored by a CPD provider
- * @name: Device name supplied by the provider.
+ * @name: Device name used for the monitor thread.
  * @start_pfn: First PFN supported by the device.
  * @end_pfn: First PFN past the supported range.
  * @window_start_pfn: Requested start of the first window. Set to %ULONG_MAX
@@ -35,6 +70,7 @@ struct cpd_targets {
  * @numa_node: Online NUMA node associated with the device.
  * @allow_edge_windows: The provider can log full, aligned windows extending
  *	beyond the device range. Only entries wholly inside it are usable.
+ * @ops: Provider callbacks to start and stop logging.
  * @page_mask: Physical address mask selecting the observation granule
  *	covered by one bitmap bit (4 KiB or 2 MiB).
  * @log_entries: Number of bitmap bits in a full window.
@@ -52,10 +88,11 @@ struct cpd_targets {
  *	overflow bytes for each bitmap slot.
  *
  * Embed this object in the provider's allocation. Zero it before first
- * use and initialize @name through @allow_edge_windows. Keep the
- * device and name alive until cpd_unregister_device() returns.
- * Userspace may change the layout and period while the device is
- * disabled. The core owns the access bitmaps and status table.
+ * use and initialize @name through @ops. Keep the device, name and
+ * callbacks alive until cpd_unregister_device() returns. Userspace may
+ * change the layout and period while the device is disabled.
+ * The core owns the access bitmaps and status table.
+ * Providers may access them from start through the return of stop.
  *
  * R_BASE must be aligned to Log_Size, the physical span of a full window.
  * For example, 2^22 entries at 4 KiB require 16 GiB alignment. Unless
@@ -68,6 +105,7 @@ struct cpd_device {
 	unsigned long window_start_pfn;
 	int numa_node;
 	bool allow_edge_windows;
+	const struct cpd_device_ops *ops;
 
 	u64 page_mask;
 	unsigned int log_entries;
@@ -90,6 +128,7 @@ struct cpd_device {
 	bool enabled;
 	struct cpd_targets targets;
 	unsigned long requested_start_pfn;
+	struct cpd_monitor monitor;
 };
 
 struct cpd_window {
@@ -128,5 +167,15 @@ static inline unsigned long cpd_window_bit(const struct cpd_window *window, unsi
  */
 int cpd_register_device(struct cpd_device *device);
 void cpd_unregister_device(struct cpd_device *device);
+
+/*
+ * Only call between start and the return of stop. Publish slots in order,
+ * after completing all bitmap writes. Never overwrite a ready slot.
+ * Report overflow or error after halting production.
+ */
+bool cpd_slot_ready(const struct cpd_device *device, unsigned int slot);
+void cpd_publish_slot(struct cpd_device *device, unsigned int slot);
+void cpd_report_overflow(struct cpd_device *device, unsigned int slot);
+void cpd_report_error(struct cpd_device *device);
 
 #endif

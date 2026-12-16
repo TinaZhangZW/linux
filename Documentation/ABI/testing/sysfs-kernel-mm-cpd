@@ -80,3 +80,12 @@ Date:		December 2026
 Description:
 		Read or write a positive 32-bit observation period in
 		milliseconds. The default is 1000. Set it with state off.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/run
+Date:		December 2026
+Description:
+		Write start with state on to monitor this device. Starting
+		a running device returns EBUSY. Read idle, running, complete,
+		overflow or error. Write stop to return to idle without
+		dropping targets. Writing off to state also stops this device
+		and removes its targets. Other devices continue independently.

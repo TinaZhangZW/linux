@@ -20,4 +20,8 @@ int cpd_update_windows(struct cpd_device *device, u64 mask, unsigned int entries
 int cpd_alloc_buffers(struct cpd_device *device, unsigned int nr_slots);
 void cpd_free_buffers(struct cpd_device *device);
 
+int cpd_monitor_start(struct cpd_device *device);
+void cpd_monitor_stop(struct cpd_device *device);
+enum cpd_run_state cpd_monitor_state(struct cpd_device *device);
+
 #endif
