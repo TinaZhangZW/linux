@@ -89,6 +89,7 @@ void cpd_unregister_device(struct cpd_device *device)
 	sysfs_remove_group(&device->kobj, &cpd_admin_group);
 	if (device->enabled)
 		cpd_targets_remove(&device->targets);
+	cpd_free_buffers(device);
 	kobject_del(&device->kobj);
 	cpd_put_device(device);
 }

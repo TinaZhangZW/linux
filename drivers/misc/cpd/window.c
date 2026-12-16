@@ -54,6 +54,8 @@ int cpd_update_windows(struct cpd_device *device, u64 mask, unsigned int entries
 	if (windows > UINT_MAX)
 		return -E2BIG;
 
+	/* Free with the old slot size before committing a new layout. */
+	cpd_free_buffers(device);
 	device->valid_start_pfn = max(start, valid_start);
 	device->valid_end_pfn = valid_end;
 	device->log_entries = entries;
@@ -80,4 +82,51 @@ int cpd_init_windows(struct cpd_device *device)
 		entries >>= 1;
 	} while (ret == -EINVAL && entries);
 	return ret;
+}
+
+void cpd_free_buffers(struct cpd_device *device)
+{
+	unsigned int slots = device->nr_slots;
+
+	if (!slots)
+		return;
+
+	free_pages_exact(device->status_table, slots * sizeof(*device->status_table));
+	free_contig_range(page_to_pfn(virt_to_page(device->log_buffer_array)),
+			  PFN_UP(slots * device->log_buf_size));
+	device->status_table = NULL;
+	device->log_buffer_array = NULL;
+	device->nr_slots = 0;
+}
+
+/* Reuse the allocation until a change of mode requires a different size. */
+int cpd_alloc_buffers(struct cpd_device *device, unsigned int nr_slots)
+{
+	gfp_t gfp = GFP_KERNEL | __GFP_ZERO | __GFP_NOWARN;
+	unsigned long nr_pages;
+	struct page *pages;
+
+	if (!nr_slots || nr_slots > U16_MAX ||
+	    nr_slots > CPD_MAX_LOG_BYTES / device->log_buf_size)
+		return -E2BIG;
+	if (nr_slots == device->nr_slots) {
+		memset(device->status_table, 0, nr_slots * sizeof(*device->status_table));
+		return 0;
+	}
+
+	cpd_free_buffers(device);
+	nr_pages = PFN_UP(nr_slots * device->log_buf_size);
+	pages = alloc_contig_pages(nr_pages, gfp, device->numa_node, NULL);
+	if (!pages)
+		return -ENOMEM;
+
+	device->status_table = alloc_pages_exact(nr_slots * sizeof(*device->status_table),
+						 gfp);
+	if (!device->status_table) {
+		free_contig_range(page_to_pfn(pages), nr_pages);
+		return -ENOMEM;
+	}
+	device->log_buffer_array = page_address(pages);
+	device->nr_slots = nr_slots;
+	return 0;
 }

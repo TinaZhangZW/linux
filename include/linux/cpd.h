@@ -11,6 +11,11 @@
 #include <linux/types.h>
 #include <linux/workqueue.h>
 
+struct cpd_slot_status {
+	u8 ready;
+	u8 overflow;
+};
+
 /* Core-managed state embedded in each provider-owned device. */
 struct cpd_targets {
 	struct mutex lock;	/* Protect the target list and its count. */
@@ -39,12 +44,18 @@ struct cpd_targets {
  * @period_ms: Observation time per window in milliseconds.
  * @nr_windows: Number of observation windows in the configured range.
  * @log_buf_size: Size of a full window's bitmap in bytes, including padding.
+ * @nr_slots: Number of allocated bitmap slots.
+ * @log_buffer_array: Physically contiguous array of access bitmaps. The
+ *	least significant bit of byte zero maps to the first granule in
+ *	each window.
+ * @status_table: Physically contiguous table with separate ready and
+ *	overflow bytes for each bitmap slot.
  *
  * Embed this object in the provider's allocation. Zero it before first
  * use and initialize @name through @allow_edge_windows. Keep the
  * device and name alive until cpd_unregister_device() returns.
  * Userspace may change the layout and period while the device is
- * disabled.
+ * disabled. The core owns the access bitmaps and status table.
  *
  * R_BASE must be aligned to Log_Size, the physical span of a full window.
  * For example, 2^22 entries at 4 KiB require 16 GiB alignment. Unless
@@ -66,6 +77,9 @@ struct cpd_device {
 	u32 period_ms;
 	unsigned int nr_windows;
 	size_t log_buf_size;
+	unsigned int nr_slots;
+	u8 *log_buffer_array;
+	struct cpd_slot_status *status_table;
 
 	/* private: managed by the CPD core */
 	struct kobject kobj;

@@ -17,5 +17,7 @@ void cpd_targets_remove(struct cpd_targets *targets);
 
 int cpd_init_windows(struct cpd_device *device);
 int cpd_update_windows(struct cpd_device *device, u64 mask, unsigned int entries);
+int cpd_alloc_buffers(struct cpd_device *device, unsigned int nr_slots);
+void cpd_free_buffers(struct cpd_device *device);
 
 #endif
