@@ -43,6 +43,10 @@ Description:
 		on several devices.
 
 		Write the registered number to remove_pid to remove the target.
-		An unknown number returns ENOENT. A target remains registered
-		until removal or state off. Neither exec nor PID reuse redirects
-		an existing registration to a new address space.
+		An unknown number returns ENOENT. Turning state off removes
+		all targets.
+
+		CPD automatically removes a target when its address space is
+		torn down, for example on exit or exec of its last user. The
+		directory may remain visible briefly while removal is pending.
+		A new process reusing the PID must be registered separately.

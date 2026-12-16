@@ -7,6 +7,7 @@
 #include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/types.h>
+#include <linux/workqueue.h>
 
 /* Core-managed state embedded in each provider-owned device. */
 struct cpd_targets {
@@ -14,6 +15,7 @@ struct cpd_targets {
 	struct kobject *dir;
 	struct list_head list;
 	unsigned int count;
+	struct work_struct reap_work;
 };
 
 /**

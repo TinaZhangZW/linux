@@ -2,6 +2,7 @@
 config CPD
 	tristate "Cold page detection"
 	depends on MMU && SYSFS
+	select MMU_NOTIFIER
 	help
 	  Provide the common infrastructure for devices that log memory
 	  accesses to identify cold pages. The administration interface
