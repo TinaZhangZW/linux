@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config CPD
+	tristate "Cold page detection"
+	depends on MMU && SYSFS
+	help
+	  Provide the common infrastructure for devices that log memory
+	  accesses to identify cold pages. The administration interface
+	  is under /sys/kernel/mm/cpd/.
+
+	  To build this as a module, choose M here. The module is called cpd.
