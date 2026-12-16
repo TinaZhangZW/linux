@@ -1,0 +1,19 @@
+What:		/sys/kernel/mm/cpd/cpd<N>/numa_node
+Date:		December 2026
+Description:
+		Read the NUMA node of this device. CPD assigns a numeric ID
+		at registration and removes the directory at unregistration.
+		IDs can be reused and are independent of NUMA node numbers.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/start_pfn
+What:		/sys/kernel/mm/cpd/cpd<N>/end_pfn
+Date:		December 2026
+Description:
+		Read the first PFN and the exclusive end PFN of the device
+		in decimal. The first aligned window may start later.
+
+What:		/sys/kernel/mm/cpd/cpd<N>/state
+Date:		December 2026
+Description:
+		Write on or off to enable or disable this device. Reading
+		returns on or off. Each device starts off.
